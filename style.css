@@ -333,6 +333,8 @@ body.menu-open .menu { pointer-events: auto; }
   clip-path: inset(15% 15% 15% 15% round 10px);
 }
 .about__initials { font-family: var(--f-display); font-size: clamp(6rem, 14vw, 13rem); color: var(--ink); mix-blend-mode: overlay; opacity: 0.9; }
+.about__photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 30%; }
+.about__portrait-img:has(.about__photo) { position: relative; background: #8d8d8d; }
 .about__caption { display: block; margin-top: 0.8rem; color: var(--dim); }
 .about__text { display: flex; flex-direction: column; gap: 1.6rem; padding-top: 2rem; }
 .about__text p { font-size: clamp(1.05rem, 1.4vw, 1.35rem); line-height: 1.45; color: var(--cream-2); max-width: 34em; }
