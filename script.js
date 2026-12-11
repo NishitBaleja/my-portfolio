@@ -496,6 +496,9 @@
   const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   const csLabel = (n, text) => `<p class="cs-label"><span>${pad2(n)}</span><span>${esc(text)}</span></p>`;
 
+  // bar heights for the announcement waveform (fixed, so every render looks the same)
+  const WAVE = Array.from({ length: 56 }, (_, i) => (0.18 + 0.82 * Math.abs(Math.sin(i * 1.7) * Math.cos(i * 0.37))).toFixed(2));
+
   // the mock-ups inside "The work"
   const MODULES = {
     billboard: (m) => {
@@ -531,9 +534,46 @@
         <span class="m-ticket__code" aria-hidden="true"></span>
       </div>
     </div>`,
-    storyboard: (m) => `<ol class="m-story">${m.frames.map(([h, p], i) => `
-      <li><span class="f">Frame ${pad2(i + 1)}</span><div><h4>${esc(h)}</h4><p>${esc(p)}</p></div></li>`).join("")}</ol>`,
+    // frames: [heading, action, timecode?, sound?]
+    storyboard: (m) => `<ol class="m-story">${m.frames.map(([h, p, tc, sound], i) => `
+      <li><span class="f">Frame ${pad2(i + 1)}${tc ? ` · ${esc(tc)}` : ""}</span><div><h4>${esc(h)}</h4><p>${esc(p)}</p>${sound ? `<p class="m-story__sfx">${esc(sound)}</p>` : ""}</div></li>`).join("")}</ol>`,
+    // printed menu cards: one per destination city
+    menu: (m) => `<div class="m-menu">${m.cards.map((k, i) => `
+      <article class="m-menu__card">
+        <div class="m-menu__top"><span class="m-mark" aria-hidden="true"></span><span>Before landing</span><span>${pad2(i + 1)}/${pad2(m.cards.length)}</span></div>
+        <h4 class="m-menu__city"><small>Into</small>${esc(k.city)}</h4>
+        <div class="m-menu__dish"><b>${esc(k.dish)}</b><p>${esc(k.desc)}</p></div>
+        <div class="m-menu__chai"><small>Always with</small><b>${esc(k.chai)}</b><p>${esc(k.chaiDesc)}</p></div>
+        <div class="m-menu__foot"><span>${esc(k.route)}</span>${m.when ? `<span>${esc(m.when)}</span>` : ""}</div>
+      </article>`).join("")}</div>`,
+    // a cabin announcement: live dot, waveform, transcript (last line in the accent)
+    announce: (m) => `<div class="m-pa">
+      <div class="m-pa__head"><span class="m-pa__live"><i></i>${esc(m.who)}</span><span>${esc(m.when)}</span></div>
+      <div class="m-pa__wave" aria-hidden="true">${WAVE.map((h, i) => `<i style="--h:${h};--d:-${((i * 7) % 11) / 10}s"></i>`).join("")}</div>
+      <blockquote class="m-pa__text">${m.lines.map((l, i, a) => `<p${i === a.length - 1 ? ' class="is-last"' : ""}>${esc(l)}</p>`).join("")}</blockquote>
+    </div>`,
     image: (m, c) => `<div class="m-image"><img src="${m.src}" alt="${esc(m.alt || c.alt?.detail)}" loading="lazy" decoding="async"></div>`,
+    // the key visual, live: a real-time 3D take-off driven by scroll (plane3d.js). The poster shows until the scene is ready.
+    plane3d: (m) => `<div class="p3d" data-p3d>
+      <div class="p3d__stage" data-cursor="Drag" data-phase="0" tabindex="0" role="img" aria-roledescription="interactive 3D model" aria-label="${esc(m.aria)}">
+        <img class="p3d__poster" src="${m.poster}" alt="" decoding="async">
+        <canvas class="p3d__canvas"></canvas>
+        <div class="p3d__ui" aria-hidden="true">
+          <div class="p3d__top mono"><span>${esc(m.label)}</span><span class="p3d__live"><i></i>${esc(m.note)}</span></div>
+          <p class="p3d__hint mono"><span class="p3d__hint-desk">Drag to look around</span><span class="p3d__hint-touch">Swipe sideways to look around</span><span>Scroll to take off</span></p>
+          <div class="p3d__bottom">
+            <ol class="p3d__phases">${m.phases.map(([h, sub], i) => `<li><span class="n mono">${pad2(i + 1)}/${pad2(m.phases.length)}</span><b>${esc(h)}</b><small>${esc(sub)}</small></li>`).join("")}</ol>
+            <dl class="p3d__hud mono">
+              <div><dt>Ground speed</dt><dd><b data-p3d-gs>000</b>kt</dd></div>
+              <div><dt>Altitude</dt><dd><b data-p3d-alt>0</b>ft</dd></div>
+              <div><dt>Runway</dt><dd><b>23</b></dd></div>
+            </dl>
+            <div class="p3d__bar"><i></i></div>
+          </div>
+          <p class="p3d__load mono">Loading 3D · <span data-p3d-load>0</span>%</p>
+        </div>
+      </div>
+    </div>`,
     phone: (m) => `<div class="m-phone">
       <div class="ph"><div class="ph-screen">${m.html}</div></div>
       <div class="m-phone__side"><h4>${esc(m.sideTitle)}</h4><p>${esc(m.sideText)}</p></div>
@@ -549,14 +589,20 @@
     </div>`,
     band: (m) => `<div class="m-band"><span class="m-band__name">${esc(m.name)}</span>${m.fields.map((f) => `<span class="mono">${esc(f)}</span>`).join("")}<span class="m-band__chip" aria-hidden="true"></span></div>`,
   };
-  const renderModule = (m, c) => `<div class="cs-mod cs-mod--${m.type}">
-      <p class="cs-mod__label"><span>${esc(m.label)}</span>${m.note ? `<span>${esc(m.note)}</span>` : ""}</p>
+  // the live 3D needs WebGL 2 and import maps; reduced motion and data saver get the still render instead
+  const use3d = !reduce && !!window.WebGL2RenderingContext && !!HTMLScriptElement.supports?.("importmap") && !navigator.connection?.saveData;
+  const stillOf = (m) => ({ ...m, type: "image", src: m.poster, note: m.stillNote || m.note });
+  const renderModule = (m, c) => {
+    if (m.type === "plane3d" && !use3d) m = stillOf(m);
+    return `<div class="cs-mod cs-mod--${m.type}">
+      ${m.type === "plane3d" ? "" : `<p class="cs-mod__label"><span>${esc(m.label)}</span>${m.note ? `<span>${esc(m.note)}</span>` : ""}</p>`}
       ${MODULES[m.type] ? MODULES[m.type](m, c) : ""}
       ${m.caption ? `<p class="cs-mod__cap">${esc(m.caption)}</p>` : ""}
     </div>`;
+  };
 
   function renderCase(c) {
-    const next = CASES[(CASES.indexOf(c) + 1) % CASES.length];
+    const next = CASES.length > 1 ? CASES[(CASES.indexOf(c) + 1) % CASES.length] : null;
     return `
     <header class="cs-hero">
       <div class="cs-hero__media"><img src="${c.images.hero}" alt="${esc(c.alt?.hero)}" decoding="async" fetchpriority="high" style="object-position:${c.heroPos || "50% 50%"}"></div>
@@ -595,14 +641,20 @@
         <a class="cs-cta" href="#contact" data-case-contact>Have a brief? Let’s talk <span aria-hidden="true">→</span></a>
       </div>
     </section>
-    <a class="cs-next" href="#work/${next.slug}" data-case-next="${next.slug}" data-cursor="Next">
+    ${next ? `<a class="cs-next" href="#work/${next.slug}" data-case-next="${next.slug}" data-cursor="Next">
       <img src="${next.images.hero}" alt="" loading="lazy" decoding="async" style="object-position:${next.heroPos || "50% 50%"}">
       <span class="cs-next__inner">
         <span class="mono">Next case · ${pad2(CASES.indexOf(next) + 1)}/${pad2(CASES.length)}</span>
         <span class="cs-next__title">${esc(next.title.join(" "))}</span>
         <span class="mono">${esc(next.kind)} · ${esc(next.discipline)}</span>
       </span>
-    </a>`;
+    </a>` : `<a class="cs-next cs-next--back" href="#work" data-case-close data-case-back data-cursor="Back" data-cursor-tone="ink">
+      <span class="cs-next__inner">
+        <span class="mono">Thanks for reading</span>
+        <span class="cs-next__title">Back to work</span>
+        <span class="mono">More work on request</span>
+      </span>
+    </a>`}`;
   }
 
   // smooth scrolling inside the layer (the page's own Lenis ignores it: data-lenis-prevent)
@@ -629,9 +681,9 @@
     caseSlug = c.slug;
     [["--cs-a", c.color.a], ["--cs-on-a", c.color.onA], ["--cs-panel", c.color.panel], ["--cs-on-panel", c.color.onPanel]]
       .forEach(([k, v]) => caseEl.style.setProperty(k, v));
-    $("#caseLabel").textContent = `Case ${pad2(i + 1)}/${pad2(CASES.length)} · ${c.kind}`;
+    $("#caseLabel").textContent = CASES.length > 1 ? `Case ${pad2(i + 1)}/${pad2(CASES.length)} · ${c.kind}` : `Case study · ${c.kind}`;
     caseContent.innerHTML = renderCase(c);
-    preloadCase(CASES[(i + 1) % CASES.length].slug);
+    if (CASES.length > 1) preloadCase(CASES[(i + 1) % CASES.length].slug);
   }
 
   function setInert(on) {
@@ -670,6 +722,29 @@
     });
   }
 
+  // the live 3D key visual: scroll progress drives the take-off; the scene loads as the module comes near
+  function mountPlane(el) {
+    const state = { p: 0 };
+    ScrollTrigger.create({ trigger: el, scroller: caseScroller, start: "top top", end: "bottom bottom", onUpdate: (s) => (state.p = s.progress) });
+    let stop = null, dead = false;
+    const io = new IntersectionObserver((entries) => {
+      if (!entries.some((e) => e.isIntersecting)) return;
+      io.disconnect();
+      import("./plane3d.js")
+        .then((mod) => { if (!dead) stop = mod.mount(el, state, { scroller: caseScroller, onFail: () => !dead && planeToStill(el) }); })
+        .catch(() => { if (!dead) planeToStill(el); });
+    }, { root: caseScroller, rootMargin: "300% 0px" });
+    io.observe(el);
+    return () => { dead = true; io.disconnect(); stop?.(); };
+  }
+  // WebGL failed after all: swap in the still render
+  function planeToStill(el) {
+    const mod = el.closest(".cs-mod"), c = caseBySlug(caseSlug), m = c?.work.find((w) => w.type === "plane3d");
+    if (!mod || !m) return;
+    mod.outerHTML = renderModule(stillOf(m), c);
+    ScrollTrigger.getAll().forEach((t) => t.scroller === caseScroller && t.refresh());
+  }
+
   function buildCaseAnimations(introDelay = 0) {
     caseCtx?.revert();
     caseCtx = null;
@@ -702,8 +777,13 @@
       gsap.from(".cs-idea__text", { ...rise, y: 30, scrollTrigger: st(".cs-idea__text", { start: "top 92%" }) });
 
       // the work
-      qa(".cs-mod").forEach((m) => gsap.from(m, { ...rise, y: 70, duration: 1.2, scrollTrigger: st(m, { start: "top 90%" }) }));
-      qa(".m-posters, .m-tiles, .m-story, .m-palette__sw").forEach((g) => gsap.from(g.children, { ...rise, y: 60, stagger: 0.07, scrollTrigger: st(g, { start: "top 88%" }) }));
+      qa(".cs-mod:not(.cs-mod--plane3d)").forEach((m) => gsap.from(m, { ...rise, y: 70, duration: 1.2, scrollTrigger: st(m, { start: "top 90%" }) }));
+      const planes = qa("[data-p3d]").map(mountPlane);
+      qa(".m-posters, .m-tiles, .m-story, .m-palette__sw, .m-menu").forEach((g) => gsap.from(g.children, { ...rise, y: 60, stagger: 0.07, scrollTrigger: st(g, { start: "top 88%" }) }));
+      qa(".m-pa").forEach((pa) => {
+        gsap.from(pa.querySelectorAll(".m-pa__text p"), { ...rise, y: 30, stagger: 0.16, scrollTrigger: st(pa, { start: "top 75%" }) });
+        ScrollTrigger.create(st(pa, { start: "top bottom", end: "bottom top", toggleClass: "is-playing" })); // waveform moves only on screen
+      });
       qa(".m-bill h3").forEach((h) => gsap.from(splitWords(h), { yPercent: 135, duration: 1.1, ease: "expo.out", stagger: 0.04, scrollTrigger: st(h, { start: "top 90%" }) }));
       qa(".m-image img").forEach((img) => gsap.fromTo(img, { scale: 1.18 }, { scale: 1, ease: "none", scrollTrigger: st(img.parentNode, { start: "top bottom", end: "bottom top", scrub: true }) }));
       qa(".ph").forEach((p) => gsap.from(p, { y: 140, rotate: -7, duration: 1.5, ease: "expo.out", scrollTrigger: st(p, { start: "top 95%" }) }));
@@ -715,8 +795,9 @@
       gsap.from(".cs-kpi", { ...rise, y: 40, stagger: 0.08, scrollTrigger: st(".cs-kpis", { start: "top 90%" }) });
       qa("[data-kpi]").forEach(countUp);
       gsap.from(".cs-end > *", { ...rise, y: 30, stagger: 0.1, scrollTrigger: st(".cs-end", { start: "top 95%" }) });
-      gsap.fromTo(".cs-next img", { scale: 1.25 }, { scale: 1, ease: "none", scrollTrigger: st(".cs-next", { start: "top bottom", end: "bottom bottom", scrub: true }) });
+      if (q(".cs-next img")) gsap.fromTo(".cs-next img", { scale: 1.25 }, { scale: 1, ease: "none", scrollTrigger: st(".cs-next", { start: "top bottom", end: "bottom bottom", scrub: true }) });
       gsap.from(splitWords(q(".cs-next__title")), { yPercent: 135, duration: 1.2, ease: "expo.out", stagger: 0.08, scrollTrigger: st(".cs-next", { start: "top 65%" }) });
+      return () => planes.forEach((stop) => stop()); // runs when the case closes or switches
     }, caseContent);
     // measure now that the layer is on screen
     ScrollTrigger.getAll().forEach((t) => t.scroller === caseScroller && t.refresh());
@@ -833,14 +914,12 @@
   caseEl?.addEventListener("click", (e) => {
     const t = e.target.closest("[data-case-close], [data-case-next], [data-case-contact]");
     if (!t) return;
-    if (t.hasAttribute("data-case-next")) {
-      if (e.metaKey || e.ctrlKey || e.shiftKey) return;
-      e.preventDefault();
-      switchCase(t.dataset.caseNext);
-    } else if (t.hasAttribute("data-case-contact")) {
-      e.preventDefault();
-      requestClose(() => scrollTo("#contact"));
-    } else requestClose();
+    if (t.hasAttribute("data-case-next") && (e.metaKey || e.ctrlKey || e.shiftKey)) return; // new tab: the link works on its own
+    e.preventDefault();
+    if (t.hasAttribute("data-case-next")) switchCase(t.dataset.caseNext);
+    else if (t.hasAttribute("data-case-contact")) requestClose(() => scrollTo("#contact"));
+    else if (t.hasAttribute("data-case-back") && !caseOpener) requestClose(() => scrollTo("#work")); // opened from a link, not a card
+    else requestClose();
   });
   document.addEventListener("keydown", (e) => e.key === "Escape" && caseOpen && requestClose());
 
@@ -856,8 +935,12 @@
     document.addEventListener("mouseover", (e) => {
       const withLabel = e.target.closest("[data-cursor]");
       const link = e.target.closest("a, button");
-      cursor.classList.remove("is-hover", "is-label");
-      if (withLabel) { label.textContent = withLabel.dataset.cursor; cursor.classList.add("is-label"); }
+      cursor.classList.remove("is-hover", "is-label", "is-ink");
+      if (withLabel) {
+        label.textContent = withLabel.dataset.cursor;
+        cursor.classList.add("is-label");
+        cursor.classList.toggle("is-ink", withLabel.dataset.cursorTone === "ink"); // dark cursor over red blocks
+      }
       else if (link) cursor.classList.add("is-hover");
     });
     document.addEventListener("mouseleave", () => gsap.to([cursor, dot], { opacity: 0, duration: 0.3 }));

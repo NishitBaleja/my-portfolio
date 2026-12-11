@@ -9,6 +9,10 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Anton&family=Inter+Tight:ital,wght@0,300;0,400;0,500;0,600;0,700;0,800;1,300&family=JetBrains+Mono:wght@400;500&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="style.css" />
+  <!-- three.js for the live 3D key visual (plane3d.js loads it only when a case needs it) -->
+  <script type="importmap">
+    { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }
+  </script>
 </head>
 <body class="is-loading">
 
@@ -199,7 +203,7 @@
 
       <div class="work__pin" id="workPin">
         <div class="work__track" id="workTrack">
-          <!-- Each card opens its case study (content and images: cases.js + assets/work/). -->
+          <!-- A card with data-case opens its case study (content: cases.js, images: assets/work/). The others are plain cards for now. -->
           <a class="card" href="#work/air-india" data-case="air-india" data-cursor="View">
             <div class="card__media card__media--1">
               <img class="card__img" src="assets/work/air-india-card.webp" alt="" width="1080" height="1350" decoding="async">
@@ -207,34 +211,34 @@
             </div>
             <div class="card__info"><h3>Air India</h3><span class="mono dim">Concept · Brand platform</span></div>
           </a>
-          <a class="card" href="#work/run-the-city" data-case="run-the-city" data-cursor="View">
+          <article class="card">
             <div class="card__media card__media--2 card__media--dark">
               <img class="card__img" src="assets/work/run-the-city-card.webp" alt="" width="1080" height="1350" decoding="async">
               <span class="card__tag mono">Campaign</span><span class="card__big">Run</span>
             </div>
             <div class="card__info"><h3>Run The City</h3><span class="mono dim">Concept · Integrated campaign</span></div>
-          </a>
-          <a class="card" href="#work/chai-and-co" data-case="chai-and-co" data-cursor="View">
+          </article>
+          <article class="card">
             <div class="card__media card__media--3">
               <img class="card__img" src="assets/work/chai-card.webp" alt="" width="1080" height="1350" decoding="async">
               <span class="card__tag mono">Content System</span><span class="card__big">Chai</span>
             </div>
             <div class="card__info"><h3>Chai &amp; Co.</h3><span class="mono dim">Concept · Social-first content</span></div>
-          </a>
-          <a class="card" href="#work/volt-mobility" data-case="volt-mobility" data-cursor="View">
+          </article>
+          <article class="card">
             <div class="card__media card__media--4 card__media--dark">
               <img class="card__img" src="assets/work/volt-card.webp" alt="" width="1080" height="1350" decoding="async">
               <span class="card__tag mono">Rebrand</span><span class="card__big">Volt</span>
             </div>
             <div class="card__info"><h3>Volt Mobility</h3><span class="mono dim">Concept · Brand platform</span></div>
-          </a>
-          <a class="card" href="#work/noise-fest" data-case="noise-fest" data-cursor="View">
+          </article>
+          <article class="card">
             <div class="card__media card__media--5 card__media--dark">
               <img class="card__img" src="assets/work/noise-card.webp" alt="" width="1080" height="1350" decoding="async">
               <span class="card__tag mono">Culture</span><span class="card__big">Noise</span>
             </div>
             <div class="card__info"><h3>Noise Fest</h3><span class="mono dim">Concept · Experiential</span></div>
-          </a>
+          </article>
           <div class="card card--end">
             <p class="serif">More work<br/>on request</p>
             <a href="#contact" class="circle-btn" data-magnetic>Get in<br/>touch ↗</a>
