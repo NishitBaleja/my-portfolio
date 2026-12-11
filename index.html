@@ -199,27 +199,42 @@
 
       <div class="work__pin" id="workPin">
         <div class="work__track" id="workTrack">
-          <!-- Replace each .card__media gradient with an image: style="background-image:url('project.jpg')" -->
-          <article class="card" data-cursor="View">
-            <div class="card__media card__media--1"><span class="card__tag mono">Brand Strategy</span><span class="card__big">Bloom</span></div>
-            <div class="card__info"><h3>Bloom Skincare</h3><span class="mono dim">Positioning · Launch · 2026</span></div>
-          </article>
-          <article class="card" data-cursor="View">
-            <div class="card__media card__media--2"><span class="card__tag mono">Campaign</span><span class="card__big">Run</span></div>
-            <div class="card__info"><h3>Run The City</h3><span class="mono dim">Integrated campaign · 2025</span></div>
-          </article>
-          <article class="card" data-cursor="View">
-            <div class="card__media card__media--3"><span class="card__tag mono">Content System</span><span class="card__big">Chai</span></div>
-            <div class="card__info"><h3>Chai &amp; Co.</h3><span class="mono dim">Social-first content · 2025</span></div>
-          </article>
-          <article class="card" data-cursor="View">
-            <div class="card__media card__media--4"><span class="card__tag mono">Rebrand</span><span class="card__big">Volt</span></div>
-            <div class="card__info"><h3>Volt Mobility</h3><span class="mono dim">Brand platform · 2024</span></div>
-          </article>
-          <article class="card" data-cursor="View">
-            <div class="card__media card__media--5"><span class="card__tag mono">Culture</span><span class="card__big">Noise</span></div>
-            <div class="card__info"><h3>Noise Fest</h3><span class="mono dim">Experiential · 2024</span></div>
-          </article>
+          <!-- Each card opens its case study (content and images: cases.js + assets/work/). -->
+          <a class="card" href="#work/air-india" data-case="air-india" data-cursor="View">
+            <div class="card__media card__media--1">
+              <img class="card__img" src="assets/work/air-india-card.webp" alt="" width="1080" height="1350" decoding="async">
+              <span class="card__tag mono">Brand Platform</span><span class="card__big">Air<br>India</span>
+            </div>
+            <div class="card__info"><h3>Air India</h3><span class="mono dim">Concept · Brand platform</span></div>
+          </a>
+          <a class="card" href="#work/run-the-city" data-case="run-the-city" data-cursor="View">
+            <div class="card__media card__media--2 card__media--dark">
+              <img class="card__img" src="assets/work/run-the-city-card.webp" alt="" width="1080" height="1350" decoding="async">
+              <span class="card__tag mono">Campaign</span><span class="card__big">Run</span>
+            </div>
+            <div class="card__info"><h3>Run The City</h3><span class="mono dim">Concept · Integrated campaign</span></div>
+          </a>
+          <a class="card" href="#work/chai-and-co" data-case="chai-and-co" data-cursor="View">
+            <div class="card__media card__media--3">
+              <img class="card__img" src="assets/work/chai-card.webp" alt="" width="1080" height="1350" decoding="async">
+              <span class="card__tag mono">Content System</span><span class="card__big">Chai</span>
+            </div>
+            <div class="card__info"><h3>Chai &amp; Co.</h3><span class="mono dim">Concept · Social-first content</span></div>
+          </a>
+          <a class="card" href="#work/volt-mobility" data-case="volt-mobility" data-cursor="View">
+            <div class="card__media card__media--4 card__media--dark">
+              <img class="card__img" src="assets/work/volt-card.webp" alt="" width="1080" height="1350" decoding="async">
+              <span class="card__tag mono">Rebrand</span><span class="card__big">Volt</span>
+            </div>
+            <div class="card__info"><h3>Volt Mobility</h3><span class="mono dim">Concept · Brand platform</span></div>
+          </a>
+          <a class="card" href="#work/noise-fest" data-case="noise-fest" data-cursor="View">
+            <div class="card__media card__media--5 card__media--dark">
+              <img class="card__img" src="assets/work/noise-card.webp" alt="" width="1080" height="1350" decoding="async">
+              <span class="card__tag mono">Culture</span><span class="card__big">Noise</span>
+            </div>
+            <div class="card__info"><h3>Noise Fest</h3><span class="mono dim">Concept · Experiential</span></div>
+          </a>
           <div class="card card--end">
             <p class="serif">More work<br/>on request</p>
             <a href="#contact" class="circle-btn" data-magnetic>Get in<br/>touch ↗</a>
@@ -394,9 +409,29 @@
     </footer>
   </main>
 
+  <!-- ============ CASE STUDY LAYER (filled from cases.js when a work card is opened) ============ -->
+  <div class="case" id="case" role="dialog" aria-modal="true" aria-labelledby="caseTitle" hidden>
+    <div class="case__bar">
+      <button class="case__logo" type="button" data-case-close aria-label="Close case study">NB<sup>©</sup></button>
+      <span class="case__label mono" id="caseLabel"></span>
+      <div class="case__actions">
+        <button class="sound-btn" id="caseSound" type="button" aria-pressed="false" aria-label="Music on or off" hidden>
+          <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+          <span class="sound-btn__label">Sound <b id="caseSoundState">Off</b></span>
+        </button>
+        <button class="case__close" type="button" data-case-close data-magnetic>Close <span aria-hidden="true">✕</span></button>
+      </div>
+    </div>
+    <div class="case__scroller" id="caseScroller" data-lenis-prevent>
+      <div class="case__content" id="caseContent"></div>
+    </div>
+    <div class="case__curtain" id="caseCurtain" aria-hidden="true"><span id="caseCurtainTitle"></span></div>
+  </div>
+
   <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/ScrollTrigger.min.js"></script>
   <script src="https://unpkg.com/lenis@1.1.13/dist/lenis.min.js"></script>
+  <script src="cases.js"></script>
   <script src="script.js"></script>
 </body>
 </html>

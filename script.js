@@ -119,12 +119,12 @@
   // first click, tap or key press (a browser rule no site can override), that first interaction anywhere starts it.
   // The header switch only appears once the song is actually playing, so visitors can turn it off.
   const bgm = $("#bgm");
-  const soundBtn = $("#soundBtn");
+  const soundBtns = [$("#soundBtn"), $("#caseSound")].filter(Boolean); // header switch + the same switch in case studies
   let audioOk = !!bgm && !bgm.error;
   let musicOn = false;      // actually playing
   let musicWanted = true;   // false once the visitor switches it off
-  let everPlayed = false, siteOpen = false;
-  const showSoundBtn = () => { if (soundBtn && everPlayed && siteOpen && audioOk) soundBtn.hidden = false; };
+  let everPlayed = false, siteOpen = false, siteReady = false;
+  const showSoundBtn = () => { if (everPlayed && siteOpen && audioOk) soundBtns.forEach((b) => (b.hidden = false)); };
   const vol = { v: 0 };
   const setVolume = () => { if (bgm) bgm.volume = vol.v; };
   const fadeTo = (v, duration, done) => {
@@ -132,10 +132,11 @@
     gsap.to(vol, { v, duration, ease: "power1.inOut", onUpdate: setVolume, onComplete: done });
   };
   function setSoundUI() {
-    if (!soundBtn) return;
-    soundBtn.classList.toggle("is-playing", musicOn);
-    soundBtn.setAttribute("aria-pressed", String(musicOn));
-    $("#soundState").textContent = musicOn ? "On" : "Off";
+    soundBtns.forEach((b) => {
+      b.classList.toggle("is-playing", musicOn);
+      b.setAttribute("aria-pressed", String(musicOn));
+      b.querySelector("b").textContent = musicOn ? "On" : "Off";
+    });
   }
   function onPlaying() {
     if (musicOn || !musicWanted) return;
@@ -159,12 +160,12 @@
   }
   const unlockEvents = ["pointerdown", "pointerup", "mousedown", "touchend", "keydown", "click"];
   function onFirstGesture(e) {
-    if (soundBtn && soundBtn.contains(e.target)) return; // the sound button handles its own click
+    if (soundBtns.some((b) => b.contains(e.target))) return; // the sound switches handle their own click
     playMusic();
   }
   function disarmUnlock() { unlockEvents.forEach((t) => window.removeEventListener(t, onFirstGesture, true)); }
-  bgm?.addEventListener("error", () => { audioOk = false; disarmUnlock(); if (soundBtn) soundBtn.hidden = true; });
-  soundBtn?.addEventListener("click", () => (musicOn ? stopMusic() : (musicWanted = true, playMusic())));
+  bgm?.addEventListener("error", () => { audioOk = false; disarmUnlock(); soundBtns.forEach((b) => (b.hidden = true)); });
+  soundBtns.forEach((b) => b.addEventListener("click", () => (musicOn ? stopMusic() : (musicWanted = true, playMusic()))));
   document.addEventListener("visibilitychange", () => {
     if (!bgm) return;
     if (document.hidden) { if (musicOn) bgm.pause(); }
@@ -212,6 +213,8 @@
   function enterSite() {
     siteOpen = true;
     showSoundBtn();
+    const sharedCase = slugFromHash(); // a link like /#work/air-india opens that case as the loader lifts
+    if (sharedCase) openCase(sharedCase, { push: false, instant: true });
     gsap.timeline()
       .to("#loaderUi", { autoAlpha: 0, y: -30, duration: 0.5, ease: "power2.in" })
       .to(".loader__cols span", { yPercent: -100, duration: 1.15, ease: "expo.inOut", stagger: 0.06 }, "-=0.05")
@@ -219,7 +222,8 @@
       .add(() => {
         loader.remove();
         document.body.classList.remove("is-loading");
-        lenis?.start();
+        siteReady = true;
+        if (!caseOpen) lenis?.start();
         ScrollTrigger.refresh();
       });
   }
@@ -286,8 +290,8 @@
     clipPath: "inset(0% 0% 0% 0% round 10px)", ease: "none",
     scrollTrigger: { trigger: ".about__portrait", start: "top 90%", end: "top 25%", scrub: true },
   });
-  gsap.from(".about__initials", {
-    yPercent: 40, scale: 1.4, ease: "none",
+  gsap.fromTo(".about__photo", { scale: 1.18, yPercent: -5 }, {
+    scale: 1.08, yPercent: 3, ease: "none",
     scrollTrigger: { trigger: ".about__portrait", start: "top bottom", end: "bottom top", scrub: true },
   });
 
@@ -464,7 +468,7 @@
   document.addEventListener("keydown", (e) => e.key === "Escape" && menuOpen && toggleMenu(false));
 
   /* ---------- Anchor links ---------- */
-  $$('a[href^="#"]').forEach((a) => {
+  $$('a[href^="#"]:not([data-case])').forEach((a) => {
     a.addEventListener("click", (e) => {
       const href = a.getAttribute("href");
       e.preventDefault();
@@ -473,6 +477,372 @@
       else scrollTo(href);
     });
   });
+
+  /* ---------- CASE STUDIES: a full-screen layer over the page (content: cases.js) ---------- */
+  // A card opens its case in place, so the music keeps playing. Every case has its own address (#work/slug):
+  // the browser's back button closes it, and a shared link opens that case straight after the loader.
+  const CASES = window.CASES || [];
+  const caseEl = $("#case"), caseScroller = $("#caseScroller"), caseContent = $("#caseContent");
+  const curtain = $("#caseCurtain"), curtainTitle = $("#caseCurtainTitle");
+  const DOC = Math.random().toString(36).slice(2); // marks the history entries this page load created
+  const CLIP_FULL = "inset(0px 0px 0px 0px round 0px)";
+  const NUM_WORDS = ["", "One", "Two", "Three", "Four", "Five", "Six"];
+  let caseOpen = false, caseSlug = null, switching = false, closing = false, pendingSync = false;
+  let caseCtx = null, caseOpener = null, afterClose = null, inertEls = [];
+
+  const caseBySlug = (slug) => CASES.find((c) => c.slug === slug);
+  const slugFromHash = () => { const m = location.hash.match(/^#work\/([\w-]+)$/); return m && caseBySlug(m[1]) ? m[1] : null; };
+  const pad2 = (n) => String(n).padStart(2, "0");
+  const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const csLabel = (n, text) => `<p class="cs-label"><span>${pad2(n)}</span><span>${esc(text)}</span></p>`;
+
+  // the mock-ups inside "The work"
+  const MODULES = {
+    billboard: (m) => {
+      const parts = m.headline.match(/[^.!?]+[.!?]*\s*/g) || [m.headline];
+      const last = m.accent && parts.length > 1 ? parts.pop() : null;
+      const head = esc(parts.join("")) + (last ? `<em style="color:${m.accent}">${esc(last.trim())}</em>` : "");
+      return `<div class="m-bill" style="background:${m.bg};color:${m.fg}">
+        <span class="m-bill__kicker"><i style="background:${m.accent || m.fg}"></i>${esc(m.kicker)}</span>
+        <h3>${head}</h3>
+        <div class="m-bill__foot">${m.foot.split(" · ").map((s) => `<span>${esc(s)}</span>`).join("")}</div>
+      </div>`;
+    },
+    posters: (m, c) => `<div class="m-posters">${m.posters.map((p, i) => `
+      <div class="m-poster" style="background:${p.bg};color:${p.fg}">
+        <div class="m-poster__top"><span>${esc(c.title.join(" "))}</span><span>${pad2(i + 1)}/${pad2(m.posters.length)}</span></div>
+        <div><h3>${esc(p.big)}</h3><small>${esc(p.small)}</small></div>
+      </div>`).join("")}</div>`,
+    tiles: (m) => `<div class="m-tiles${m.tiles.length === 3 ? " m-tiles--3" : ""}" style="--cols:${m.cols || 3}">${m.tiles.map((t) => t.img
+      ? `<div class="m-tile"><img src="${t.img}" alt="" loading="lazy" decoding="async" style="object-position:${t.pos || "50% 50%"}"></div>`
+      : `<div class="m-tile${t.big.length > 16 ? " m-tile--long" : ""}" style="background:${t.bg};color:${t.fg}"><small>${esc(t.small)}</small><b>${esc(t.big)}</b></div>`).join("")}</div>`,
+    ticket: (m) => `<div class="m-ticket">
+      <div class="m-ticket__main">
+        <div class="m-ticket__head"><span class="m-ticket__brand">${esc(m.brand)}</span><span class="mono">Boarding pass</span></div>
+        <div class="m-ticket__route">
+          <div><small>From</small><b>${esc(m.from)}</b></div>
+          <span class="m-ticket__plane" aria-hidden="true"></span>
+          <div><small>To</small><b>${esc(m.to)}</b></div>
+        </div>
+        <div class="m-ticket__grid">${m.fields.map(([k, v]) => `<div><small>${esc(k)}</small><span>${esc(v)}</span></div>`).join("")}</div>
+      </div>
+      <div class="m-ticket__stub">
+        <div><small>${esc(m.stub[0])}</small><b>${esc(m.stub[1])}</b></div>
+        <span class="m-ticket__code" aria-hidden="true"></span>
+      </div>
+    </div>`,
+    storyboard: (m) => `<ol class="m-story">${m.frames.map(([h, p], i) => `
+      <li><span class="f">Frame ${pad2(i + 1)}</span><div><h4>${esc(h)}</h4><p>${esc(p)}</p></div></li>`).join("")}</ol>`,
+    image: (m, c) => `<div class="m-image"><img src="${m.src}" alt="${esc(m.alt || c.alt?.detail)}" loading="lazy" decoding="async"></div>`,
+    phone: (m) => `<div class="m-phone">
+      <div class="ph"><div class="ph-screen">${m.html}</div></div>
+      <div class="m-phone__side"><h4>${esc(m.sideTitle)}</h4><p>${esc(m.sideText)}</p></div>
+    </div>`,
+    table: (m) => `<div class="m-table" role="table">
+      <div class="m-table__row m-table__head" role="row">${m.head.map((h) => `<span role="columnheader">${esc(h)}</span>`).join("")}</div>
+      ${m.rows.map((r) => `<div class="m-table__row" role="row">${r.map((v, i) => (i ? `<span role="cell">${esc(v)}</span>` : `<b role="rowheader">${esc(v)}</b>`)).join("")}</div>`).join("")}
+    </div>`,
+    palette: (m) => `<div class="m-palette">
+      <div class="m-palette__mark"><span role="img" aria-label="${esc(m.name)} wordmark">${esc(m.name.toUpperCase()).replace("O", '<i class="volt-o"></i>')}</span><small class="mono">Wordmark direction</small></div>
+      <div class="m-palette__sw">${m.swatches.map(([n, hex, fg]) => `<div class="m-swatch" style="background:${hex};color:${fg}"><b>${esc(n)}</b><span>${hex}</span></div>`).join("")}</div>
+      <div class="m-palette__type"><span class="m-palette__aa">Aa</span><span class="m-palette__aa m-palette__aa--body">Aa</span><small class="mono">Anton · Inter Tight</small></div>
+    </div>`,
+    band: (m) => `<div class="m-band"><span class="m-band__name">${esc(m.name)}</span>${m.fields.map((f) => `<span class="mono">${esc(f)}</span>`).join("")}<span class="m-band__chip" aria-hidden="true"></span></div>`,
+  };
+  const renderModule = (m, c) => `<div class="cs-mod cs-mod--${m.type}">
+      <p class="cs-mod__label"><span>${esc(m.label)}</span>${m.note ? `<span>${esc(m.note)}</span>` : ""}</p>
+      ${MODULES[m.type] ? MODULES[m.type](m, c) : ""}
+      ${m.caption ? `<p class="cs-mod__cap">${esc(m.caption)}</p>` : ""}
+    </div>`;
+
+  function renderCase(c) {
+    const next = CASES[(CASES.indexOf(c) + 1) % CASES.length];
+    return `
+    <header class="cs-hero">
+      <div class="cs-hero__media"><img src="${c.images.hero}" alt="${esc(c.alt?.hero)}" decoding="async" fetchpriority="high" style="object-position:${c.heroPos || "50% 50%"}"></div>
+      <div class="cs-hero__top mono"><span class="cs-badge">${esc(c.kind)}</span><span>${esc(c.discipline)} · ${esc(c.year)}</span></div>
+      <div class="cs-hero__inner">
+        <h1 class="cs-hero__title" id="caseTitle">${c.title.map((t) => `<span class="cs-line"><span>${esc(t)}</span></span>`).join(" ")}</h1>
+        <div class="cs-hero__sub"><p class="cs-hero__line">${esc(c.line)}</p><span class="cs-hero__scroll mono">Scroll to read ↓</span></div>
+      </div>
+    </header>
+    <section class="cs-sec cs-light cs-intro">
+      <dl class="cs-meta">${[["Client", c.client], ["Type", c.type], ["My role", c.role], ["Scope", c.scope], ["Year", c.year]]
+        .map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>
+      <p class="cs-intro__text">${esc(c.intro)}</p>
+    </section>
+    <section class="cs-sec cs-light cs-challenge">${csLabel(1, "The challenge")}<p>${esc(c.challenge)}</p></section>
+    <section class="cs-sec cs-insight">${csLabel(2, "The insight")}<p class="cs-insight__text">${esc(c.insight)}</p></section>
+    <section class="cs-sec cs-dark cs-strategy">${csLabel(3, "The strategy")}
+      <div class="cs-cols">${c.strategy.map(([h, p, key]) => `<div class="cs-col${key ? " is-key" : ""}"><h4>${esc(h)}</h4><p>${esc(p)}</p></div>`).join("")}</div>
+      <p class="cs-sublabel">${NUM_WORDS[c.pillars.length] || c.pillars.length} pillars</p>
+      <ol class="cs-pillars">${c.pillars.map(([h, p], i) => `<li><span class="n">${pad2(i + 1)}</span><h3>${esc(h)}</h3><p>${esc(p)}</p></li>`).join("")}</ol>
+    </section>
+    <section class="cs-sec cs-dark cs-idea">${csLabel(4, "The idea")}
+      <h2 class="cs-idea__line">${esc(c.line)}</h2>
+      <p class="cs-idea__text">${esc(c.idea)}</p>
+    </section>
+    <section class="cs-sec cs-light cs-work">${csLabel(5, "The work")}
+      <div class="cs-mods">${c.work.map((m) => renderModule(m, c)).join("")}</div>
+    </section>
+    <section class="cs-sec cs-rollout">${csLabel(6, "The rollout")}
+      <div class="cs-phases">${c.rollout.map(([h, when, p], i) => `<div class="cs-phase"><span class="n">Phase ${pad2(i + 1)}</span><h4>${esc(h)}</h4><span class="when">${esc(when)}</span><p>${esc(p)}</p></div>`).join("")}</div>
+    </section>
+    <section class="cs-sec cs-dark cs-measures">${csLabel(7, "What success looks like")}
+      <div class="cs-kpis">${c.measures.map(([v, l]) => `<div class="cs-kpi"><b data-kpi>${esc(v)}</b><span>${esc(l)}</span><small>Target</small></div>`).join("")}</div>
+      <div class="cs-end">
+        <p class="cs-disclaimer">${esc(c.disclaimer)}</p>
+        <a class="cs-cta" href="#contact" data-case-contact>Have a brief? Let’s talk <span aria-hidden="true">→</span></a>
+      </div>
+    </section>
+    <a class="cs-next" href="#work/${next.slug}" data-case-next="${next.slug}" data-cursor="Next">
+      <img src="${next.images.hero}" alt="" loading="lazy" decoding="async" style="object-position:${next.heroPos || "50% 50%"}">
+      <span class="cs-next__inner">
+        <span class="mono">Next case · ${pad2(CASES.indexOf(next) + 1)}/${pad2(CASES.length)}</span>
+        <span class="cs-next__title">${esc(next.title.join(" "))}</span>
+        <span class="mono">${esc(next.kind)} · ${esc(next.discipline)}</span>
+      </span>
+    </a>`;
+  }
+
+  // smooth scrolling inside the layer (the page's own Lenis ignores it: data-lenis-prevent)
+  let caseLenis = null;
+  if (window.Lenis && !reduce && caseScroller) {
+    caseLenis = new Lenis({ wrapper: caseScroller, content: caseContent, duration: 1.1, easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)) });
+    caseLenis.on("scroll", ScrollTrigger.update);
+    gsap.ticker.add((time) => caseLenis.raf(time * 1000));
+    caseLenis.stop();
+  }
+  caseScroller?.setAttribute("tabindex", "-1"); // focus lands here, so arrow keys and space scroll the case
+  if (curtain) gsap.set(curtain, { y: 0, yPercent: 100 });
+
+  const preloaded = new Set();
+  function preloadCase(slug) {
+    const c = caseBySlug(slug);
+    if (!c || preloaded.has(slug)) return;
+    preloaded.add(slug);
+    new Image().src = c.images.hero;
+  }
+
+  function fillCase(c) {
+    const i = CASES.indexOf(c);
+    caseSlug = c.slug;
+    [["--cs-a", c.color.a], ["--cs-on-a", c.color.onA], ["--cs-panel", c.color.panel], ["--cs-on-panel", c.color.onPanel]]
+      .forEach(([k, v]) => caseEl.style.setProperty(k, v));
+    $("#caseLabel").textContent = `Case ${pad2(i + 1)}/${pad2(CASES.length)} · ${c.kind}`;
+    caseContent.innerHTML = renderCase(c);
+    preloadCase(CASES[(i + 1) % CASES.length].slug);
+  }
+
+  function setInert(on) {
+    if (on) {
+      inertEls = [...document.body.children].filter((el) => el !== caseEl && !el.inert && !/^(SCRIPT|AUDIO)$/.test(el.tagName));
+      inertEls.forEach((el) => (el.inert = true));
+    } else {
+      inertEls.forEach((el) => (el.inert = false));
+      inertEls = [];
+    }
+  }
+
+  // where a card sits on screen, as a clip-path, so the case can grow out of it and shrink back into it
+  function cardClip(slug) {
+    const media = $(`.card[data-case="${slug}"] .card__media`);
+    if (!media) return null;
+    const r = media.getBoundingClientRect();
+    if (r.right < 40 || r.left > innerWidth - 40 || r.bottom < 40 || r.top > innerHeight - 40) return null;
+    const px = (v) => Math.max(0, Math.round(v)) + "px";
+    return `inset(${px(r.top)} ${px(innerWidth - r.right)} ${px(innerHeight - r.bottom)} ${px(r.left)} round 14px)`;
+  }
+
+  // a count-up that keeps the number's own format: +10 pts, 1,000, 2.5, 2×
+  function countUp(el) {
+    const raw = el.textContent;
+    const m = raw.match(/\d[\d,]*(?:\.(\d+))?/);
+    if (!m || /[a-z]/i.test(raw.slice(0, m.index))) return;
+    const end = parseFloat(m[0].replace(/,/g, "")), dec = m[1] ? m[1].length : 0, comma = m[0].includes(",");
+    const pre = raw.slice(0, m.index), post = raw.slice(m.index + m[0].length);
+    const fmt = (v) => pre + (comma ? Math.round(v).toLocaleString("en-US") : v.toFixed(dec)) + post;
+    const o = { v: 0 };
+    el.textContent = fmt(0);
+    gsap.to(o, {
+      v: end, duration: 1.8, ease: "power3.out", onUpdate: () => (el.textContent = fmt(o.v)),
+      scrollTrigger: { trigger: el, scroller: caseScroller, start: "top 92%" },
+    });
+  }
+
+  function buildCaseAnimations(introDelay = 0) {
+    caseCtx?.revert();
+    caseCtx = null;
+    if (reduce) return;
+    const q = (s) => caseContent.querySelector(s);
+    const qa = (s) => [...caseContent.querySelectorAll(s)];
+    const st = (trigger, vars) => ({ trigger, scroller: caseScroller, ...vars });
+    const rise = { y: 50, opacity: 0, duration: 1.1, ease: "power3.out" };
+    caseCtx = gsap.context(() => {
+      // hero: entrance, then parallax as it scrolls away
+      gsap.timeline({ delay: introDelay })
+        .from(".cs-hero__media img", { scale: 1.3, duration: 2, ease: "expo.out" }, 0)
+        .from(".cs-line > span", { yPercent: 140, duration: 1.3, ease: "expo.out", stagger: 0.09 }, 0.1)
+        .from([".cs-hero__top", ".cs-hero__sub"], { y: 24, opacity: 0, duration: 0.9, ease: "power3.out", stagger: 0.08 }, 0.4);
+      gsap.to(".cs-hero__media", { yPercent: 22, ease: "none", scrollTrigger: st(".cs-hero", { start: "top top", end: "bottom top", scrub: true }) });
+      gsap.to(".cs-hero__inner", { yPercent: -25, opacity: 0.3, ease: "none", scrollTrigger: st(".cs-hero", { start: "top top", end: "bottom top", scrub: true }) });
+
+      qa(".cs-label").forEach((l) => gsap.fromTo(l, { clipPath: "inset(0% 100% 0% 0%)" }, {
+        clipPath: "inset(0% 0% 0% 0%)", duration: 1.4, ease: "expo.out", scrollTrigger: st(l, { start: "top 92%" }),
+      }));
+      gsap.from(".cs-meta > div", { ...rise, y: 30, stagger: 0.06, scrollTrigger: st(".cs-intro", { start: "top 85%" }) });
+      gsap.from(splitWords(q(".cs-intro__text"), false), { y: 16, opacity: 0, duration: 0.9, ease: "power3.out", stagger: 0.012, scrollTrigger: st(".cs-intro__text", { start: "top 88%" }) });
+      gsap.from(".cs-challenge > p:last-child", { ...rise, scrollTrigger: st(".cs-challenge", { start: "top 82%" }) });
+      gsap.to(splitWords(q(".cs-insight__text"), false), {
+        opacity: 1, stagger: 0.1, ease: "none", scrollTrigger: st(".cs-insight__text", { start: "top 80%", end: "bottom 50%", scrub: true }),
+      });
+      gsap.from(".cs-col", { ...rise, stagger: 0.1, scrollTrigger: st(".cs-cols", { start: "top 85%" }) });
+      qa(".cs-pillars li").forEach((li) => gsap.from(li.children, { ...rise, y: 40, stagger: 0.07, scrollTrigger: st(li, { start: "top 90%" }) }));
+      gsap.from(splitWords(q(".cs-idea__line")), { yPercent: 135, duration: 1.2, ease: "expo.out", stagger: 0.06, scrollTrigger: st(".cs-idea__line", { start: "top 85%" }) });
+      gsap.from(".cs-idea__text", { ...rise, y: 30, scrollTrigger: st(".cs-idea__text", { start: "top 92%" }) });
+
+      // the work
+      qa(".cs-mod").forEach((m) => gsap.from(m, { ...rise, y: 70, duration: 1.2, scrollTrigger: st(m, { start: "top 90%" }) }));
+      qa(".m-posters, .m-tiles, .m-story, .m-palette__sw").forEach((g) => gsap.from(g.children, { ...rise, y: 60, stagger: 0.07, scrollTrigger: st(g, { start: "top 88%" }) }));
+      qa(".m-bill h3").forEach((h) => gsap.from(splitWords(h), { yPercent: 135, duration: 1.1, ease: "expo.out", stagger: 0.04, scrollTrigger: st(h, { start: "top 90%" }) }));
+      qa(".m-image img").forEach((img) => gsap.fromTo(img, { scale: 1.18 }, { scale: 1, ease: "none", scrollTrigger: st(img.parentNode, { start: "top bottom", end: "bottom top", scrub: true }) }));
+      qa(".ph").forEach((p) => gsap.from(p, { y: 140, rotate: -7, duration: 1.5, ease: "expo.out", scrollTrigger: st(p, { start: "top 95%" }) }));
+      qa(".m-ticket").forEach((t) => gsap.from(t, { y: 60, rotate: -3, duration: 1.4, ease: "expo.out", scrollTrigger: st(t, { start: "top 92%" }) }));
+      qa(".m-band").forEach((b) => gsap.from(b, { xPercent: -12, rotate: -2, duration: 1.4, ease: "expo.out", scrollTrigger: st(b, { start: "top 92%" }) }));
+
+      // rollout, targets, next case
+      gsap.from(".cs-phase", { ...rise, y: 60, stagger: 0.1, scrollTrigger: st(".cs-phases", { start: "top 85%" }) });
+      gsap.from(".cs-kpi", { ...rise, y: 40, stagger: 0.08, scrollTrigger: st(".cs-kpis", { start: "top 90%" }) });
+      qa("[data-kpi]").forEach(countUp);
+      gsap.from(".cs-end > *", { ...rise, y: 30, stagger: 0.1, scrollTrigger: st(".cs-end", { start: "top 95%" }) });
+      gsap.fromTo(".cs-next img", { scale: 1.25 }, { scale: 1, ease: "none", scrollTrigger: st(".cs-next", { start: "top bottom", end: "bottom bottom", scrub: true }) });
+      gsap.from(splitWords(q(".cs-next__title")), { yPercent: 135, duration: 1.2, ease: "expo.out", stagger: 0.08, scrollTrigger: st(".cs-next", { start: "top 65%" }) });
+    }, caseContent);
+    // measure now that the layer is on screen
+    ScrollTrigger.getAll().forEach((t) => t.scroller === caseScroller && t.refresh());
+  }
+
+  function openCase(slug, { from = null, push = true, instant = false } = {}) {
+    const c = caseBySlug(slug);
+    if (!c) return;
+    if (caseOpen) { if (slug !== caseSlug) switchCase(slug, { replace: push }); return; }
+    caseOpen = true;
+    if (menuOpen) toggleMenu(false);
+    caseOpener = from;
+    const startClip = instant || reduce ? CLIP_FULL : (from && cardClip(slug)) || `inset(${innerHeight}px 0px 0px 0px round 0px)`;
+    lenis?.stop();
+    document.documentElement.classList.add("case-open");
+    fillCase(c);
+    caseEl.hidden = false;
+    caseScroller.scrollTop = 0;
+    caseLenis?.scrollTo(0, { immediate: true, force: true });
+    caseLenis?.start();
+    setInert(true);
+    if (push) history.pushState({ case: slug, doc: DOC }, "", "#work/" + slug);
+    gsap.killTweensOf(caseEl);
+    gsap.fromTo(caseEl, { clipPath: startClip }, { clipPath: CLIP_FULL, duration: startClip === CLIP_FULL ? 0 : 1.15, ease: "expo.inOut" });
+    if (!reduce) gsap.fromTo(".case__bar", { yPercent: -100, opacity: 0 }, { yPercent: 0, opacity: 1, duration: 0.9, ease: "power3.out", delay: instant ? 0.9 : 0.75 });
+    buildCaseAnimations(instant ? 0.75 : 0.45);
+    caseScroller.focus({ preventScroll: true });
+  }
+
+  function switchCase(slug, { replace = true } = {}) {
+    const c = caseBySlug(slug);
+    if (!c || !caseOpen || switching || closing) return;
+    switching = true;
+    caseLenis?.stop();
+    curtain.style.background = c.color.a;
+    curtain.style.color = c.color.onA;
+    curtainTitle.textContent = c.title.join(" ");
+    const d = reduce ? 0 : 1;
+    gsap.timeline({
+      onComplete: () => {
+        switching = false;
+        caseLenis?.start();
+        if (pendingSync) { pendingSync = false; syncFromHash(); }
+      },
+    })
+      .fromTo(curtain, { yPercent: 100 }, { yPercent: 0, duration: 0.85 * d, ease: "expo.inOut" })
+      .fromTo(curtainTitle, { yPercent: 60, opacity: 0 }, { yPercent: 0, opacity: 1, duration: 0.6 * d, ease: "power3.out" }, "-=" + 0.4 * d)
+      .add(() => {
+        caseCtx?.revert();
+        caseCtx = null;
+        fillCase(c);
+        caseScroller.scrollTop = 0;
+        caseLenis?.scrollTo(0, { immediate: true, force: true });
+        if (replace) history.replaceState({ ...(history.state || {}), case: slug }, "", "#work/" + slug);
+        buildCaseAnimations(0.55 * d);
+        caseScroller.focus({ preventScroll: true });
+      }, "+=" + 0.15 * d)
+      .to(curtain, { yPercent: -100, duration: 0.9 * d, ease: "expo.inOut" })
+      .set(curtain, { yPercent: 100 });
+  }
+
+  function closeCase() {
+    if (!caseOpen || closing) return;
+    closing = true;
+    caseLenis?.stop();
+    document.documentElement.classList.remove("case-open");
+    const nearTop = caseScroller.scrollTop < innerHeight * 0.5;
+    const endClip = (!reduce && nearTop && cardClip(caseSlug)) || `inset(0px 0px ${innerHeight}px 0px round 0px)`;
+    gsap.killTweensOf(caseEl);
+    gsap.fromTo(caseEl, { clipPath: CLIP_FULL }, {
+      clipPath: endClip, duration: reduce ? 0 : 1, ease: "expo.inOut",
+      onComplete: () => {
+        caseEl.hidden = true;
+        caseCtx?.revert();
+        caseCtx = null;
+        caseContent.innerHTML = "";
+        caseOpen = false; closing = false; caseSlug = null;
+        setInert(false);
+        if (siteReady) lenis?.start();
+        caseOpener?.focus({ preventScroll: true });
+        caseOpener = null;
+        const then = afterClose;
+        afterClose = null;
+        then?.();
+        if (pendingSync) { pendingSync = false; syncFromHash(); }
+      },
+    });
+  }
+
+  // close through history when this page load added the entry, so Back and Close always agree
+  function requestClose(then) {
+    if (!caseOpen || switching || closing) return;
+    afterClose = then || null;
+    if (history.state?.case && history.state.doc === DOC) history.back();
+    else { history.replaceState(null, "", location.pathname + location.search); closeCase(); }
+  }
+
+  function syncFromHash() {
+    if (switching || closing) { pendingSync = true; return; }
+    const slug = slugFromHash();
+    if (slug) openCase(slug, { push: false });
+    else if (caseOpen) closeCase();
+  }
+  window.addEventListener("popstate", () => siteReady && syncFromHash());
+
+  $$(".card[data-case]").forEach((card) => {
+    card.addEventListener("click", (e) => {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; // new tab or window: the link works on its own
+      e.preventDefault();
+      if (siteReady) openCase(card.dataset.case, { from: card });
+    });
+    ["pointerenter", "focus"].forEach((t) => card.addEventListener(t, () => preloadCase(card.dataset.case), { once: true }));
+  });
+  caseEl?.addEventListener("click", (e) => {
+    const t = e.target.closest("[data-case-close], [data-case-next], [data-case-contact]");
+    if (!t) return;
+    if (t.hasAttribute("data-case-next")) {
+      if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+      e.preventDefault();
+      switchCase(t.dataset.caseNext);
+    } else if (t.hasAttribute("data-case-contact")) {
+      e.preventDefault();
+      requestClose(() => scrollTo("#contact"));
+    } else requestClose();
+  });
+  document.addEventListener("keydown", (e) => e.key === "Escape" && caseOpen && requestClose());
 
   /* ---------- Custom cursor ---------- */
   if (!isTouch) {
